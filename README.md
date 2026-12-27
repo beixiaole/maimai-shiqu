@@ -2,7 +2,7 @@
 
 面向 MaiBot SDK 2.x 的一体化**多平台歌词识曲 + 真实音频听歌鉴赏 + 歌词本管理**插件。独立运行、零强依赖，并支持在配置中可选开启与 `bilibili-autopilot` 的刷B站听歌联动。
 
-> 本插件由 [beixiaole](https://github.com/beixiaole) 发布，并由 **Antigravity 猫娘** 协助完成社区规范适配、安全检查与仓库上架整理 🐱✨
+> 本插件由 [beixiaole](https://github.com/beixiaole) 开发并发布，开发及社区规范适配过程由 **Gemini Neon（Google Antigravity）** 协助完成。
 
 ## 核心特性
 
