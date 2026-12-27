@@ -1,0 +1,189 @@
+{
+  "schema_version": 2,
+  "required_capabilities": ["declarative_basic", "custom_pages"],
+  "workspace_title": "麦麦识曲",
+  "pages": [
+    {
+      "id": "listen",
+      "title": "主动听歌",
+      "description": "粘贴B站、网易云音乐或QQ音乐分享文本/链接、BV号或网易云ID（自动识别平台），让麦麦真实收听并记录听感与多平台补全歌词。页面每 5 秒刷新。",
+      "placement": "sidebar",
+      "icon": "chart",
+      "mode": "declarative",
+      "poll_interval_seconds": 5,
+      "queries": {
+        "overview": { "api": "music_listen_overview", "parameters": {} }
+      },
+      "actions": {
+        "listen": {
+          "api": "music_listen_submit",
+          "parameters": {
+            "platform": { "type": "string", "required": true, "choices": ["auto", "bilibili", "netease"] },
+            "ident": { "type": "string", "required": true, "max_length": 300 }
+          }
+        },
+        "backfill": {
+          "api": "music_backfill_lyrics",
+          "parameters": {}
+        }
+      },
+      "content": [
+        {
+          "type": "grid",
+          "columns": 3,
+          "children": [
+            { "type": "stat", "label": "已听曲目", "value": { "source": "overview", "field": "listened" } },
+            { "type": "stat", "label": "歌词本收录", "value": { "source": "overview", "field": "lyrics" } },
+            { "type": "stat", "label": "当前任务", "value": { "source": "overview", "field": "job" } }
+          ]
+        },
+        {
+          "type": "card",
+          "label": "主动听歌",
+          "children": [
+            {
+              "type": "select",
+              "name": "platform",
+              "label": "平台",
+              "value": "auto",
+              "options": [
+                { "value": "auto", "label": "自动识别" },
+                { "value": "bilibili", "label": "B站" },
+                { "value": "netease", "label": "网易云音乐" }
+              ]
+            },
+            {
+              "type": "input",
+              "name": "ident",
+              "label": "分享文本 / 链接 / BV号 / 网易云ID / search:歌名",
+              "value": ""
+            },
+            { "type": "button", "label": "开始听", "action": "listen", "variant": "primary" },
+            { "type": "button", "label": "补全历史缺词(每次30首)", "action": "backfill", "variant": "muted" },
+            { "type": "text", "label": "操作结果", "value": { "source": "overview", "field": "operation" } },
+            { "type": "text", "value": "独立运行，真实收听音频并自动四平台补全歌词（同曲自动去重更新）；如需与刷B站联动可在插件配置页手动开启。" }
+          ]
+        },
+        {
+          "type": "card",
+          "label": "最近听歌",
+          "children": [
+            {
+              "type": "table",
+              "value": { "source": "overview", "field": "recent" },
+              "columns": [
+                { "field": "time", "label": "时间" },
+                { "field": "title", "label": "歌名" },
+                { "field": "singer", "label": "唱者" },
+                { "field": "platform", "label": "平台" },
+                { "field": "tuner", "label": "调教" },
+                { "field": "review", "label": "听感摘要" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shiqu_search",
+      "title": "歌词识曲",
+      "description": "按平台顺序（本地歌词本 → QQ音乐 → 酷狗 → 网易云 → 咪咕，可在配置页自定义）用歌词片段或关键词识曲，多首同分交快速模型甄别。",
+      "placement": "sidebar",
+      "icon": "puzzle",
+      "mode": "declarative",
+      "poll_interval_seconds": 5,
+      "queries": {
+        "state": { "api": "music_search_state", "parameters": {} }
+      },
+      "actions": {
+        "search": {
+          "api": "music_search_test",
+          "parameters": {
+            "query": { "type": "string", "required": true, "max_length": 200 },
+            "hint": { "type": "string", "max_length": 120 },
+            "platforms": { "type": "string", "max_length": 60 }
+          }
+        },
+        "listen_hit": {
+          "api": "music_listen_last_search",
+          "parameters": {}
+        }
+      },
+      "content": [
+        {
+          "type": "card",
+          "label": "多平台歌词识曲测试",
+          "children": [
+            { "type": "input", "name": "query", "label": "歌词片段 / 歌名 / 关键词", "value": "" },
+            { "type": "input", "name": "hint", "label": "补充线索（可选，如歌手/要原唱/语种）", "value": "" },
+            { "type": "input", "name": "platforms", "label": "指定平台顺序（可选，如 qq,kugou,netease,migu）", "value": "" },
+            { "type": "button", "label": "开始识曲", "action": "search", "variant": "primary" },
+            { "type": "button", "label": "实听刚搜到的这首", "action": "listen_hit", "variant": "muted" },
+            { "type": "text", "label": "最近一次识曲结果", "format": "log", "value": { "source": "state", "field": "last_result" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lyrics",
+      "title": "歌词本",
+      "description": "浏览、搜索已收录歌曲的完整歌词与听感评价，并支持在页内直接编辑修正或删除条目。",
+      "placement": "sidebar",
+      "icon": "list",
+      "mode": "custom",
+      "entry": "webui/lyrics-editor.html",
+      "layout": "document",
+      "queries": {
+        "book": {
+          "api": "music_lyrics_book",
+          "version": "1",
+          "parameters": {
+            "search": { "type": "string", "max_length": 100 },
+            "include_missing": { "type": "boolean" }
+          }
+        }
+      },
+      "actions": {
+        "save": {
+          "api": "music_lyric_save",
+          "version": "1",
+          "parameters": {
+            "id": { "type": "string", "required": true, "max_length": 60 },
+            "platform": { "type": "string", "max_length": 20 },
+            "title": { "type": "string", "max_length": 200 },
+            "singer": { "type": "string", "max_length": 100 },
+            "source": { "type": "string", "max_length": 40 },
+            "lyrics": { "type": "string", "max_length": 20000 },
+            "review": { "type": "string", "max_length": 4000 }
+          }
+        },
+        "refetch": {
+          "api": "music_lyric_refetch",
+          "version": "1",
+          "parameters": {
+            "id": { "type": "string", "required": true, "max_length": 60 },
+            "platform": { "type": "string", "max_length": 20 },
+            "title": { "type": "string", "max_length": 200 },
+            "singer": { "type": "string", "max_length": 100 }
+          }
+        },
+        "backfill": {
+          "api": "music_backfill_lyrics",
+          "version": "1",
+          "parameters": {
+            "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        },
+        "delete": {
+          "api": "music_lyric_delete",
+          "version": "1",
+          "parameters": {
+            "id": { "type": "string", "required": true, "max_length": 60 },
+            "platform": { "type": "string", "max_length": 20 }
+          },
+          "confirmation": "确认删除该条？将同时移除歌词本与听歌档案中的对应记录，不可恢复。"
+        }
+      }
+    }
+  ]
+}

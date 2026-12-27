@@ -1,0 +1,8 @@
+config.toml
+config_back/
+*.jsonl
+*.bak-dedupe
+*_cache.json
+link_card_seen.json
+__pycache__/
+*.pyc

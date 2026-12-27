@@ -1,0 +1,729 @@
+<style>
+  .le-root {
+    --le-bg: var(--maibot-background, #0f1115);
+    --le-panel: var(--maibot-surface, #171a20);
+    --le-ink: var(--maibot-foreground, #e8eaf0);
+    --le-muted: var(--maibot-muted, #98a1b3);
+    --le-line: var(--maibot-border, rgba(232, 234, 240, 0.13));
+    --le-hover: rgba(127, 127, 127, 0.14);
+    --le-accent: var(--maibot-primary, #5b8def);
+    --le-accent-soft: rgba(91, 141, 239, 0.16);
+    --le-input-bg: rgba(127, 127, 127, 0.08);
+    --le-ok: var(--maibot-success, #4ec28a);
+    --le-warn: var(--maibot-warning, #e0a83c);
+    --le-danger: var(--maibot-danger, #e06c5f);
+    --le-radius: var(--maibot-radius, 12px);
+    --le-font: var(--maibot-font-body, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", sans-serif);
+    --le-mono: var(--maibot-font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
+    box-sizing: border-box;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 18px 20px 40px;
+    color: var(--le-ink);
+    background: var(--le-bg);
+    font-family: var(--le-font);
+    line-height: 1.55;
+  }
+  .le-root *, .le-root *::before, .le-root *::after { box-sizing: border-box; }
+  .le-root [hidden] { display: none !important; }
+
+  .le-topbar {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 11px 14px; margin-bottom: 14px;
+    border: 1px solid var(--le-line); border-radius: var(--le-radius);
+    background: var(--le-panel);
+  }
+  .le-brand { display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 700; white-space: nowrap; }
+  .le-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--le-accent); display: inline-block; }
+  .le-status { flex: 1; min-width: 160px; text-align: right; font-size: 13px; color: var(--le-muted); word-break: break-word; }
+  .le-status.ok { color: var(--le-ok); }
+  .le-status.err { color: var(--le-danger); }
+  .le-status.busy { color: var(--le-warn); }
+
+  .le-layout {
+    display: grid; grid-template-columns: minmax(250px, 350px) minmax(0, 1fr);
+    gap: 14px; align-items: start;
+  }
+  @media (max-width: 820px) {
+    .le-layout { grid-template-columns: 1fr; }
+    .le-side { position: static !important; max-height: 340px !important; }
+  }
+  .le-panel {
+    background: var(--le-panel); border: 1px solid var(--le-line);
+    border-radius: var(--le-radius);
+  }
+
+  .le-side {
+    display: flex; flex-direction: column; overflow: hidden;
+    position: sticky; top: 68px; max-height: calc(100vh - 100px);
+  }
+  .le-side-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 13px; border-bottom: 1px solid var(--le-line);
+    font-size: 13px; font-weight: 650;
+  }
+  .le-search-wrap {
+    padding: 8px 10px; border-bottom: 1px solid var(--le-line);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .le-tabs { display: flex; gap: 5px; flex-wrap: wrap; }
+  .le-tab {
+    font: inherit; font-size: 11.5px; cursor: pointer;
+    padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--le-line); background: transparent; color: var(--le-muted);
+  }
+  .le-tab:hover { background: var(--le-hover); color: var(--le-ink); }
+  .le-tab.active { background: var(--le-accent-soft); border-color: var(--le-accent); color: var(--le-ink); font-weight: 600; }
+  .le-badge.miss { border-color: var(--le-warn); color: var(--le-warn); }
+  .le-search {
+    flex: 1; min-width: 0; font: inherit; font-size: 13px;
+    color: var(--le-ink); background: var(--le-input-bg);
+    border: 1px solid var(--le-line); border-radius: 8px; padding: 6px 9px;
+    outline: none;
+  }
+  .le-search:focus { border-color: var(--le-accent); box-shadow: 0 0 0 2px var(--le-accent-soft); }
+  .le-count { font-size: 12px; font-weight: 400; color: var(--le-muted); }
+  .le-list { flex: 1; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 5px; }
+  .le-item {
+    display: block; width: 100%; text-align: left; cursor: pointer;
+    color: var(--le-ink); background: transparent;
+    border: 1px solid transparent; border-radius: 10px;
+    padding: 8px 10px; font: inherit;
+  }
+  .le-item:hover { background: var(--le-hover); }
+  .le-item.active, .le-item[aria-selected="true"] { border-color: var(--le-accent); background: var(--le-accent-soft); }
+  .le-item:focus-visible { outline: 2px solid var(--le-accent); outline-offset: 1px; }
+  .le-item-title { font-size: 14px; font-weight: 600; word-break: break-word; }
+  .le-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 3px; font-size: 12px; color: var(--le-muted); word-break: break-word; }
+  .le-badge {
+    display: inline-block; padding: 0 6px; border-radius: 999px; font-size: 11px;
+    border: 1px solid var(--le-line); color: var(--le-muted); white-space: nowrap;
+  }
+  .le-empty { padding: 22px 10px; text-align: center; color: var(--le-muted); font-size: 13px; }
+
+  .le-main { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .le-main-bar {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--le-line); padding-bottom: 12px;
+  }
+  .le-main-title { font-size: 18px; font-weight: 700; word-break: break-word; }
+  .le-main-sub { font-size: 12.5px; color: var(--le-muted); margin-top: 3px; }
+  .le-meta { font-size: 12px; color: var(--le-muted); word-break: break-all; line-height: 1.65; }
+  .le-meta a { color: var(--le-accent); text-decoration: none; }
+  .le-meta a:hover { text-decoration: underline; }
+  .le-meta:empty { display: none; }
+
+  .le-section-label { font-size: 12.5px; font-weight: 650; color: var(--le-muted); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+  .le-read-box {
+    background: var(--le-input-bg); border: 1px solid var(--le-line);
+    border-radius: 10px; padding: 12px 14px;
+    font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
+    max-height: 460px; overflow: auto;
+  }
+  .le-read-box.mono { font-family: var(--le-mono); font-size: 13px; line-height: 1.6; }
+
+  .le-form { display: flex; flex-direction: column; gap: 12px; }
+  .le-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 640px) { .le-row { grid-template-columns: 1fr; } }
+  .le-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .le-label { font-size: 12.5px; color: var(--le-muted); font-weight: 500; }
+  .le-input, .le-select, .le-textarea {
+    width: 100%; font: inherit; font-size: 13.5px;
+    color: var(--le-ink); background: var(--le-input-bg);
+    border: 1px solid var(--le-line); border-radius: 9px; padding: 8px 10px;
+    outline: none;
+  }
+  .le-input:focus, .le-select:focus, .le-textarea:focus {
+    border-color: var(--le-accent);
+    box-shadow: 0 0 0 3px var(--le-accent-soft);
+  }
+  .le-input:disabled, .le-select:disabled, .le-textarea:disabled { opacity: 0.55; cursor: not-allowed; }
+  .le-textarea { resize: vertical; line-height: 1.6; display: block; }
+  #f-lyrics {
+    font-family: var(--le-mono); font-size: 13px; line-height: 1.55;
+    white-space: pre; overflow-wrap: normal; overflow-x: auto;
+  }
+  #f-review { min-height: 140px; }
+  .le-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .le-btn {
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+    padding: 7px 14px; border-radius: 9px;
+    border: 1px solid var(--le-line); background: var(--le-panel); color: var(--le-ink);
+  }
+  .le-btn.sm { padding: 5px 10px; font-size: 12px; }
+  .le-btn:hover:not(:disabled) { background: var(--le-hover); }
+  .le-btn.primary { background: var(--le-accent); border-color: var(--le-accent); color: #ffffff; }
+  .le-btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--le-accent); }
+  .le-btn.danger { color: var(--le-danger); border-color: var(--le-danger); background: transparent; }
+  .le-btn.danger:hover:not(:disabled) { background: rgba(224, 108, 95, 0.12); }
+  .le-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .le-btn:focus-visible { outline: 2px solid var(--le-accent); outline-offset: 2px; }
+  .le-foot { font-size: 12px; color: var(--le-muted); line-height: 1.7; border-top: 1px solid var(--le-line); padding-top: 10px; }
+</style>
+
+<div class="le-root">
+  <div class="le-topbar">
+    <div class="le-brand"><span class="le-dot"></span><span>麦麦识曲 · 歌词本</span></div>
+    <div id="le-status" class="le-status busy" role="status" aria-live="polite">加载中…</div>
+  </div>
+
+  <div class="le-layout">
+    <aside class="le-panel le-side" aria-label="歌词本歌曲列表">
+      <div class="le-side-head">
+        <span>已听曲目与歌词本</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span id="le-count" class="le-count">0 首</span>
+          <button id="le-backfill" class="le-btn sm" type="button" title="后台批量补全历史缺失歌词">补词</button>
+          <button id="le-refresh" class="le-btn sm" type="button" title="刷新歌词本">刷新</button>
+        </div>
+      </div>
+      <div class="le-search-wrap">
+        <input id="le-search" class="le-search" type="search" placeholder="搜索歌名 / 唱者 / 歌词 / 听感（忽略标点空格）…" autocomplete="off">
+        <div class="le-tabs" role="tablist" aria-label="筛选范围">
+          <button id="tab-has" class="le-tab active" type="button" data-scope="has">有歌词</button>
+          <button id="tab-all" class="le-tab" type="button" data-scope="all">全部已听</button>
+          <button id="tab-miss" class="le-tab" type="button" data-scope="miss">缺歌词</button>
+        </div>
+      </div>
+      <div id="le-list" class="le-list" role="listbox" aria-label="已收录歌曲"></div>
+    </aside>
+
+    <main class="le-panel le-main">
+      <div class="le-main-bar">
+        <div style="min-width:0;flex:1;">
+          <div class="le-main-title" id="le-form-title">请选择一首歌</div>
+          <div class="le-main-sub" id="le-form-sub">点击左侧歌曲查看完整歌词与听感评价，支持在线重抓歌词或页内直接编辑修正。</div>
+        </div>
+        <div class="le-actions" id="le-view-actions" hidden>
+          <button id="le-refetch-view" class="le-btn" type="button">在线重抓歌词</button>
+          <button id="le-enter-edit" class="le-btn primary" type="button">编辑</button>
+          <button id="le-delete-view" class="le-btn danger" type="button">删除</button>
+        </div>
+      </div>
+
+      <div class="le-meta" id="le-meta"></div>
+
+      <!-- 查看模式 -->
+      <div id="le-view-pane" hidden style="display:flex;flex-direction:column;gap:14px;">
+        <div>
+          <div class="le-section-label">听感评价 <span id="v-review-count" class="le-count"></span></div>
+          <div id="v-review" class="le-read-box"></div>
+        </div>
+        <div>
+          <div class="le-section-label">完整歌词 <span id="v-lyrics-count" class="le-count"></span></div>
+          <div id="v-lyrics" class="le-read-box mono"></div>
+        </div>
+      </div>
+
+      <!-- 编辑模式 -->
+      <div id="le-edit-pane" class="le-form" hidden>
+        <div class="le-row">
+          <label class="le-field">
+            <span class="le-label">歌名</span>
+            <input id="f-title" class="le-input" type="text" maxlength="200" autocomplete="off">
+          </label>
+          <label class="le-field">
+            <span class="le-label">唱者</span>
+            <input id="f-singer" class="le-input" type="text" maxlength="100" autocomplete="off">
+          </label>
+        </div>
+        <label class="le-field">
+          <span class="le-label">歌词来源</span>
+          <select id="f-source" class="le-select">
+            <option value="同版本(网易云音乐)">同版本(网易云音乐)</option>
+            <option value="同版本(QQ音乐)">同版本(QQ音乐)</option>
+            <option value="同版本(酷狗音乐)">同版本(酷狗音乐)</option>
+            <option value="同版本(咪咕音乐)">同版本(咪咕音乐)</option>
+            <option value="多平台补全(QQ音乐)">多平台补全(QQ音乐)</option>
+            <option value="多平台补全(酷狗音乐)">多平台补全(酷狗音乐)</option>
+            <option value="多平台补全(咪咕音乐)">多平台补全(咪咕音乐)</option>
+            <option value="原曲对照(网易云音乐)">原曲对照(网易云音乐)</option>
+            <option value="B站CC">B站CC</option>
+            <option value="手动修正">手动修正</option>
+          </select>
+        </label>
+        <label class="le-field">
+          <span class="le-label">完整歌词 <span id="le-lyrics-count" class="le-count"></span></span>
+          <textarea id="f-lyrics" class="le-textarea" rows="16" maxlength="20000" spellcheck="false"></textarea>
+        </label>
+        <label class="le-field">
+          <span class="le-label">听感评价 <span id="le-review-count" class="le-count"></span></span>
+          <textarea id="f-review" class="le-textarea" rows="7" maxlength="4000" spellcheck="false"></textarea>
+        </label>
+        <div class="le-actions">
+          <button id="le-save" class="le-btn primary" type="button">保存修改</button>
+          <button id="le-cancel-edit" class="le-btn" type="button">取消</button>
+          <button id="le-reset" class="le-btn" type="button">重置为已存值</button>
+          <button id="le-delete" class="le-btn danger" type="button">删除该条</button>
+        </div>
+      </div>
+
+      <div class="le-foot">
+        在歌词本内可直接切换查看全部已听档案（含缺词歌曲）、忽略标点模糊搜索、点击「在线重抓歌词」四平台补词，或页内编辑与删除（同步更新听歌档案，支持清空非歌名字段）。
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const bridge = window.maibot;
+  const EMPTY_SUB = "点击左侧歌曲查看完整歌词与听感评价，支持在线重抓歌词或页内直接编辑修正。";
+
+  const queue = [];
+  let active = 0;
+  function invokeBridge(kind, name, args) {
+    if (bridge && typeof bridge[kind] === "function") return bridge[kind](name, args || {});
+    if (bridge && typeof bridge.call === "function") return bridge.call(kind, name, args || {});
+    return Promise.reject(new Error("宿主桥接不可用"));
+  }
+  function pump() {
+    while (active < 2 && queue.length) {
+      const job = queue.shift();
+      active += 1;
+      Promise.resolve()
+        .then(() => invokeBridge(job.kind, job.name, job.args))
+        .then(job.resolve, job.reject)
+        .finally(() => { active -= 1; pump(); });
+    }
+  }
+  function call(kind, name, args) {
+    return new Promise((resolve, reject) => {
+      queue.push({ kind, name, args: args || {}, resolve, reject });
+      pump();
+    });
+  }
+  const query = (name, args) => call("query", name, args);
+  const action = (name, args) => call("action", name, args);
+
+  function applyContext(ctx) {
+    if (!ctx || typeof ctx !== "object") return;
+    const theme = ctx.theme ? String(ctx.theme) : "";
+    if (theme) {
+      const dark = theme === "dark";
+      document.documentElement.classList.toggle("dark", dark);
+      document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    }
+  }
+  window.addEventListener("maibot:context", (ev) => applyContext(ev && ev.detail));
+  if (bridge && bridge.context) applyContext(bridge.context);
+
+  function errMsg(err) { return err && err.message ? err.message : String(err); }
+  function sameRow(a, b) {
+    if (!a || !b) return false;
+    return String(a.platform || "") === String(b.platform || "")
+      && String(a.id == null ? "" : a.id) === String(b.id == null ? "" : b.id);
+  }
+  function setStatus(text, kind) {
+    const el = $("le-status");
+    el.textContent = text;
+    el.className = "le-status" + (kind ? " " + kind : "");
+  }
+  function updateCounters() {
+    const ls = $("f-lyrics").value.length;
+    const rs = $("f-review").value.length;
+    $("le-lyrics-count").textContent = ls ? "（" + ls + " 字）" : "";
+    $("le-review-count").textContent = rs ? "（" + rs + " 字）" : "";
+  }
+
+  let allRows = [];
+  let filteredRows = [];
+  let selected = null;
+  let scope = "has";
+  let editMode = false;
+  let busy = false;
+
+  function normText(s) {
+    return String(s || "").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+  }
+
+  function setSourceValue(value) {
+    const sel = $("f-source");
+    sel.querySelectorAll('option[data-temp="1"]').forEach((o) => o.remove());
+    const val = value == null ? "" : String(value);
+    if (!Array.from(sel.options).some((o) => o.value === val)) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = val || "（未标注）";
+      opt.setAttribute("data-temp", "1");
+      sel.appendChild(opt);
+    }
+    sel.value = val;
+  }
+
+  function updatePaneVisibility() {
+    const hasSel = !!selected;
+    $("le-view-actions").hidden = !hasSel || editMode;
+    $("le-view-pane").hidden = !hasSel || editMode;
+    $("le-edit-pane").hidden = !hasSel || !editMode;
+    const disabled = !hasSel || busy;
+    ["le-save", "le-cancel-edit", "le-reset", "le-delete", "le-enter-edit", "le-delete-view", "le-refetch-view"].forEach((id) => {
+      $(id).disabled = disabled;
+    });
+    ["f-title", "f-singer", "f-source", "f-lyrics", "f-review"].forEach((id) => {
+      $(id).disabled = !editMode || disabled;
+    });
+    $("le-refresh").disabled = busy;
+    $("le-backfill").disabled = busy;
+  }
+
+  function setBusy(v) { busy = !!v; updatePaneVisibility(); }
+
+  function updateTabLabels() {
+    const hasN = allRows.filter((r) => r.has_lyrics).length;
+    const missN = allRows.length - hasN;
+    $("tab-has").textContent = "有歌词 (" + hasN + ")";
+    $("tab-all").textContent = "全部已听 (" + allRows.length + ")";
+    $("tab-miss").textContent = "缺歌词 (" + missN + ")";
+    ["tab-has", "tab-all", "tab-miss"].forEach((id) => {
+      const el = $(id);
+      el.classList.toggle("active", el.getAttribute("data-scope") === scope);
+    });
+  }
+
+  function computeFiltered() {
+    updateTabLabels();
+    const scoped = allRows.filter((r) => {
+      if (scope === "has") return !!r.has_lyrics;
+      if (scope === "miss") return !r.has_lyrics;
+      return true;
+    });
+    const rawQ = ($("le-search").value || "").trim().toLowerCase();
+    const normQ = normText(rawQ);
+    if (!rawQ) {
+      filteredRows = scoped;
+    } else {
+      filteredRows = scoped.filter((r) => {
+        const hayRaw = (String(r.title || "") + " " + String(r.singer || "") + " " + String(r.lyrics || "") + " " + String(r.review || "")).toLowerCase();
+        if (hayRaw.includes(rawQ)) return true;
+        if (normQ && normText(hayRaw).includes(normQ)) return true;
+        return false;
+      });
+    }
+  }
+
+  function applyFilter() {
+    computeFiltered();
+    renderList();
+  }
+
+  function renderList() {
+    const list = $("le-list");
+    list.innerHTML = "";
+    const q = ($("le-search").value || "").trim();
+    $("le-count").textContent = q ? (filteredRows.length + " 首命中") : (filteredRows.length + " 首");
+    if (!filteredRows.length) {
+      const empty = document.createElement("div");
+      empty.className = "le-empty";
+      empty.textContent = q ? "没有匹配的歌曲。" : "当前筛选下暂无歌曲。";
+      list.appendChild(empty);
+      return;
+    }
+    filteredRows.forEach((row) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isSel = sameRow(row, selected);
+      btn.className = "le-item" + (isSel ? " active" : "");
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", isSel ? "true" : "false");
+
+      const title = document.createElement("div");
+      title.className = "le-item-title";
+      title.textContent = row.title || "（无歌名）";
+      btn.appendChild(title);
+
+      const meta = document.createElement("div");
+      meta.className = "le-item-meta";
+      const singer = document.createElement("span");
+      singer.textContent = row.singer || "未知唱者";
+      meta.appendChild(singer);
+      if (row.source) {
+        const src = document.createElement("span");
+        src.className = "le-badge";
+        src.textContent = row.source;
+        meta.appendChild(src);
+      } else if (!row.has_lyrics) {
+        const miss = document.createElement("span");
+        miss.className = "le-badge miss";
+        miss.textContent = "缺歌词";
+        meta.appendChild(miss);
+      }
+      if (row.platform) {
+        const pf = document.createElement("span");
+        pf.className = "le-badge";
+        pf.textContent = row.platform;
+        meta.appendChild(pf);
+      }
+      btn.appendChild(meta);
+      btn.addEventListener("click", () => selectRow(row));
+      list.appendChild(btn);
+    });
+  }
+
+  function renderDetail(row) {
+    if (!row) {
+      $("le-form-title").textContent = "请选择一首歌";
+      $("le-form-sub").textContent = EMPTY_SUB;
+      $("le-meta").innerHTML = "";
+      updatePaneVisibility();
+      return;
+    }
+    $("le-form-title").textContent = row.title || "（无歌名）";
+    $("le-form-sub").textContent = editMode
+      ? "编辑中：修改完成后点击「保存修改」，或点「取消」返回查看。"
+      : ("唱者：" + (row.singer || "未知") + (row.source ? " · 来源：" + row.source : ""));
+
+    const metaEl = $("le-meta");
+    metaEl.innerHTML = "";
+    const parts = [];
+    if (row.platform) parts.push("平台：" + row.platform);
+    if (row.time) parts.push("收录：" + row.time);
+    if (row.id != null && row.id !== "") parts.push("ID：" + row.id);
+    if (parts.length) metaEl.appendChild(document.createTextNode(parts.join(" · ")));
+    if (row.url && /^https?:\/\//i.test(row.url)) {
+      if (parts.length) metaEl.appendChild(document.createTextNode(" · "));
+      const a = document.createElement("a");
+      a.href = row.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = "打开原链接 ↗";
+      metaEl.appendChild(a);
+    }
+
+    const rev = String(row.review || "").trim();
+    const lyr = String(row.lyrics || "").trim();
+    $("v-review").textContent = rev || "（暂无听感评价）";
+    $("v-review-count").textContent = rev ? "（" + rev.length + " 字）" : "";
+    $("v-lyrics").textContent = lyr || "（暂无歌词）";
+    $("v-lyrics-count").textContent = lyr ? "（" + lyr.length + " 字）" : "";
+
+    $("f-title").value = row.title || "";
+    $("f-singer").value = row.singer || "";
+    setSourceValue(row.source || "");
+    $("f-lyrics").value = row.lyrics || "";
+    $("f-review").value = row.review || "";
+    updateCounters();
+    updatePaneVisibility();
+  }
+
+  function selectRow(row) {
+    if (busy) return;
+    selected = row;
+    editMode = false;
+    renderList();
+    renderDetail(row);
+    setStatus("正在查看《" + (row.title || row.id || "未命名") + "》", "");
+  }
+
+  async function loadBook(opts) {
+    const o = opts || {};
+    if (!o.quiet) setStatus("正在读取歌词本与听歌档案…", "busy");
+    try {
+      const data = await query("book", { search: "", include_missing: true });
+      if (!data || data.success === false) {
+        throw new Error((data && data.message) || "读取歌词本失败");
+      }
+      allRows = Array.isArray(data.rows) ? data.rows : [];
+      computeFiltered();
+      if (o.keepSelection && selected) {
+        selected = allRows.find((r) => sameRow(r, selected)) || null;
+      } else if (o.keepSelection === false) {
+        selected = null;
+      } else if (!selected && filteredRows.length) {
+        selected = filteredRows[0];
+      }
+      renderList();
+      renderDetail(selected);
+      if (!o.quiet) {
+        const lyN = data.lyrics_count != null ? data.lyrics_count : allRows.filter((r) => r.has_lyrics).length;
+        const missN = data.missing_count != null ? data.missing_count : (allRows.length - lyN);
+        setStatus("已听 " + allRows.length + " 首（有歌词 " + lyN + " / 缺歌词 " + missN + "）", "");
+      }
+      return allRows;
+    } catch (err) {
+      setStatus("读取歌词本失败：" + errMsg(err), "err");
+      return null;
+    }
+  }
+
+  async function onRefetch() {
+    if (!selected || busy) return;
+    setBusy(true);
+    setStatus("正在四平台在线重抓《" + (selected.title || selected.id) + "》歌词…", "busy");
+    try {
+      const res = await action("refetch", {
+        id: String(selected.id == null ? "" : selected.id),
+        platform: String(selected.platform || ""),
+        title: String(selected.title || ""),
+        singer: String(selected.singer || "")
+      });
+      if (!res || res.success === false) {
+        setStatus((res && res.message) || "在线重抓歌词失败", "err");
+        return;
+      }
+      const msg = res.message || "已重抓歌词。";
+      await loadBook({ keepSelection: true, quiet: true });
+      setStatus(msg, "ok");
+    } catch (err) {
+      setStatus("在线重抓歌词失败：" + errMsg(err), "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onBackfill() {
+    if (busy) return;
+    setBusy(true);
+    setStatus("正在启动后台批量补词…", "busy");
+    try {
+      const res = await action("backfill", { limit: 30 });
+      if (!res || res.success === false) {
+        setStatus((res && res.message) || "启动批量补词失败", "err");
+        return;
+      }
+      setStatus(res.message || "已启动后台批量补词，请稍后点刷新查看结果。", "ok");
+    } catch (err) {
+      setStatus("启动批量补词失败：" + errMsg(err), "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSave() {
+    if (!selected || busy) return;
+    const titleVal = ($("f-title").value || "").trim();
+    if (!titleVal) {
+      setStatus("歌名不能为空，请填写歌名后再保存。", "err");
+      $("f-title").focus();
+      return;
+    }
+    const payload = {
+      id: String(selected.id == null ? "" : selected.id),
+      platform: String(selected.platform || ""),
+      title: titleVal,
+      singer: $("f-singer").value,
+      source: $("f-source").value,
+      lyrics: $("f-lyrics").value,
+      review: $("f-review").value
+    };
+    setBusy(true);
+    setStatus("正在保存…", "busy");
+    try {
+      const res = await action("save", payload);
+      if (!res || res.success === false) {
+        setStatus("保存失败：" + ((res && res.message) || "未知错误"), "err");
+        return;
+      }
+      const msg = (res && res.message) || "已保存。";
+      editMode = false;
+      const loaded = await loadBook({ keepSelection: true, quiet: true });
+      if (loaded === null) {
+        setStatus("保存成功，但刷新列表失败", "err");
+        return;
+      }
+      setStatus(msg, "ok");
+    } catch (err) {
+      setStatus("保存失败：" + errMsg(err), "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDelete() {
+    if (!selected || busy) return;
+    const payload = {
+      id: String(selected.id == null ? "" : selected.id),
+      platform: String(selected.platform || "")
+    };
+    setBusy(true);
+    setStatus("正在删除…", "busy");
+    try {
+      const res = await action("delete", payload);
+      if (!res || res.success === false) {
+        const m = (res && res.message) || "未知错误";
+        if (/cancel|取消/i.test(String(m))) setStatus("已取消删除。", "");
+        else setStatus("删除失败：" + m, "err");
+        return;
+      }
+      selected = null;
+      editMode = false;
+      const msg = (res && res.message) || "已删除。";
+      const loaded = await loadBook({ keepSelection: false, quiet: true });
+      if (loaded === null) {
+        setStatus("删除成功，但刷新列表失败", "err");
+        return;
+      }
+      setStatus(msg, "ok");
+    } catch (err) {
+      const m = errMsg(err);
+      if (/cancel|取消|abort/i.test(m)) setStatus("已取消删除。", "");
+      else setStatus("删除失败：" + m, "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  $("le-enter-edit").addEventListener("click", () => {
+    if (!selected || busy) return;
+    editMode = true;
+    renderDetail(selected);
+    setStatus("正在编辑《" + (selected.title || selected.id) + "》", "busy");
+  });
+  $("le-cancel-edit").addEventListener("click", () => {
+    if (busy) return;
+    editMode = false;
+    renderDetail(selected);
+    setStatus("已退出编辑模式。", "");
+  });
+  $("le-save").addEventListener("click", onSave);
+  $("le-delete").addEventListener("click", onDelete);
+  $("le-delete-view").addEventListener("click", onDelete);
+  $("le-refetch-view").addEventListener("click", onRefetch);
+  $("le-backfill").addEventListener("click", onBackfill);
+  ["tab-has", "tab-all", "tab-miss"].forEach((id) => {
+    $(id).addEventListener("click", () => {
+      if (busy) return;
+      scope = $(id).getAttribute("data-scope") || "has";
+      computeFiltered();
+      if (!filteredRows.some((r) => sameRow(r, selected))) {
+        selected = filteredRows.length ? filteredRows[0] : null;
+        editMode = false;
+      }
+      renderList();
+      renderDetail(selected);
+    });
+  });
+  $("le-reset").addEventListener("click", async () => {
+    if (!selected || busy) return;
+    setBusy(true);
+    try {
+      await loadBook({ keepSelection: true, quiet: true });
+      setStatus("已重置为已存值。", "");
+    } finally { setBusy(false); }
+  });
+  $("le-refresh").addEventListener("click", () => loadBook({ keepSelection: true }));
+  $("le-search").addEventListener("input", applyFilter);
+  $("f-lyrics").addEventListener("input", updateCounters);
+  $("f-review").addEventListener("input", updateCounters);
+
+  async function boot() {
+    if (!bridge) {
+      setStatus("宿主桥接未注入，无法加载数据。", "err");
+      return;
+    }
+    try {
+      if (bridge.ready) await bridge.ready;
+    } catch (err) {
+      setStatus("宿主桥接初始化失败：" + errMsg(err), "err");
+      return;
+    }
+    if (bridge.context) applyContext(bridge.context);
+    updatePaneVisibility();
+    await loadBook();
+  }
+  boot();
+})();
+</script>

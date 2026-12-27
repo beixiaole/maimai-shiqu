@@ -1,0 +1,47 @@
+{
+  "manifest_version": 2,
+  "id": "github.beixiaole.maimai-shiqu",
+  "name": "麦麦识曲",
+  "version": "1.3.0",
+  "description": "一体化歌词识曲、真实音频听歌鉴赏与歌词本管理插件（由 Antigravity 猫娘协助社区适配）：支持本地歌词本0延迟速查 + QQ音乐/酷狗/网易云/咪咕四平台顺序识曲与快速模型甄别、MP3轻量化实听与听感缓存、听歌同时并发执行四平台/B站CC顺序补词与历史批量补全、统一听歌档案模糊召回，并支持可选开启刷B站联动。",
+  "author": {
+    "name": "beixiaole",
+    "url": "https://github.com/beixiaole"
+  },
+  "urls": {
+    "repository": "https://github.com/beixiaole/maimai-shiqu",
+    "homepage": "https://github.com/beixiaole/maimai-shiqu",
+    "documentation": "https://github.com/beixiaole/maimai-shiqu/blob/main/README.md",
+    "issues": "https://github.com/beixiaole/maimai-shiqu/issues"
+  },
+  "license": "MIT",
+  "host_application": {
+    "min_version": "1.3.15",
+    "max_version": "1.9.99"
+  },
+  "sdk": {
+    "min_version": "2.16.0",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [
+    { "type": "python_package", "name": "bilibili-api-python", "version_spec": ">=17.4.0,<18" },
+    { "type": "python_package", "name": "httpx", "version_spec": ">=0.27,<1" },
+    { "type": "python_package", "name": "imageio-ffmpeg", "version_spec": ">=0.4" }
+  ],
+  "capabilities": [
+    "llm.generate",
+    "chat.get_group_streams",
+    "message.get_recent",
+    "maisaka.context.append"
+  ],
+  "i18n": { "default_locale": "zh-CN", "supported_locales": ["zh-CN"] },
+  "plugin_type": "integration",
+  "display": {
+    "icon": {
+      "type": "emoji",
+      "value": "🎵",
+      "fallback": "music",
+      "background": "#EEF6FF"
+    }
+  }
+}
