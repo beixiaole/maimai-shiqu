@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from .matcher import clean_lyric_lines, strip_html
+
+logger = logging.getLogger(__name__)
+
+_MAX_MIGU_LYRIC_BYTES = 2 * 1024 * 1024  # 2MB
+_MAX_MIGU_REDIRECTS = 2
 
 PLATFORM_LABELS: dict[str, str] = {
     "qq": "QQ音乐",
@@ -22,11 +29,13 @@ PLATFORM_ALIASES: dict[str, str] = {
     "qq": "qq",
     "qqmusic": "qq",
     "qq音乐": "qq",
+    "q音": "qq",
     "kugou": "kugou",
     "kg": "kugou",
     "酷狗": "kugou",
     "酷狗音乐": "kugou",
     "netease": "netease",
+    "ncm": "netease",
     "163": "netease",
     "wy": "netease",
     "wyy": "netease",
@@ -62,6 +71,28 @@ class SongCandidate:
     @property
     def platform_label(self) -> str:
         return PLATFORM_LABELS.get(self.platform, self.platform)
+
+
+def _validate_migu_lyric_url(url: str) -> bool:
+    """校验咪咕歌词 URL 合法性：仅允许无 userinfo 的 http/https 且域名属于 migu.cn 白名单。"""
+    raw_in = str(url or "")
+    if any(ch in raw_in for ch in ("\\", "\r", "\n", "\t")):
+        return False
+    raw = raw_in.strip()
+    if not raw:
+        return False
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        return False
+    if parsed.scheme not in ("https", "http"):
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    return host == "migu.cn" or host.endswith(".migu.cn")
 
 
 def normalize_platform_list(raw: str | list[str] | None, default_order: list[str]) -> list[str]:
@@ -104,8 +135,9 @@ class MultiPlatformMusicClient:
         *,
         limit: int = 6,
         search_mode: str = "auto",
+        fetch_lyrics: bool = True,
     ) -> list[SongCandidate]:
-        """在指定平台上搜索歌曲并为前 limit 条候选并行拉取完整歌词。"""
+        """在指定平台上搜索歌曲；fetch_lyrics=True 时并行拉取完整歌词，False 时仅返回元数据。"""
         if platform == "netease":
             candidates = await self._search_netease(query, limit=limit, search_mode=search_mode)
         elif platform == "kugou":
@@ -117,8 +149,8 @@ class MultiPlatformMusicClient:
         else:
             raise ValueError(f"不支持的音乐平台: {platform}")
 
-        if not candidates:
-            return []
+        if not candidates or not fetch_lyrics:
+            return candidates
 
         await asyncio.gather(*(self._populate_lyrics(cand) for cand in candidates), return_exceptions=True)
         return candidates
@@ -218,6 +250,14 @@ class MultiPlatformMusicClient:
                 elif isinstance(inline_raw, dict) and inline_raw.get("txt"):
                     inline_lines = clean_lyric_lines(str(inline_raw.get("txt")))
 
+                extra: dict[str, Any] = {}
+                origin_cover_type = song.get("originCoverType")
+                if origin_cover_type is not None:
+                    try:
+                        extra["origin_cover_type"] = int(origin_cover_type)
+                    except (TypeError, ValueError):
+                        pass
+
                 items.append(
                     SongCandidate(
                         platform="netease",
@@ -227,6 +267,7 @@ class MultiPlatformMusicClient:
                         album=album,
                         url=f"https://music.163.com/#/song?id={sid}",
                         inline_lyric_lines=inline_lines,
+                        extra=extra,
                     )
                 )
             return items
@@ -237,7 +278,9 @@ class MultiPlatformMusicClient:
                     seen.add(cand.song_id)
                     results.append(cand)
 
-        if search_mode == "keyword":
+        if search_mode == "song":
+            _append_unique(await _query_type("1", limit))
+        elif search_mode == "keyword":
             _append_unique(await _query_type("1", limit))
             if len(results) < limit:
                 _append_unique(await _query_type("1006", limit))
@@ -309,6 +352,7 @@ class MultiPlatformMusicClient:
                         artists=artists,
                         album=album,
                         url=url,
+                        extra={"album_id": album_id} if album_id else {},
                     )
                 )
                 if len(results) >= limit:
@@ -319,6 +363,8 @@ class MultiPlatformMusicClient:
         if results:
             return results
 
+        # 实测 mobilecdn.kugou.com 使用腾讯云 CDN 证书（CN=*.cdn.myqcloud.com）与域名不匹配，
+        # 作为 https://songsearch.kugou.com/song_search_v2 之后的第二回退保留 http://。
         resp = await self._client.get(
             "http://mobilecdn.kugou.com/api/v3/search/song",
             params={"format": "json", "keyword": query, "page": "1", "pagesize": str(limit)},
@@ -350,6 +396,7 @@ class MultiPlatformMusicClient:
                     artists=artists,
                     album=album,
                     url=url,
+                    extra={"album_id": album_id} if album_id else {},
                 )
             )
             if len(results) >= limit:
@@ -359,7 +406,7 @@ class MultiPlatformMusicClient:
     async def _fetch_kugou_lyric(self, *, file_hash: str, title: str, artists: str) -> str:
         kw = f"{artists} - {title}".strip(" -")
         r_search = await self._client.get(
-            "http://krcs.kugou.com/search",
+            "https://krcs.kugou.com/search",
             params={
                 "ver": "1",
                 "man": "yes",
@@ -379,7 +426,7 @@ class MultiPlatformMusicClient:
         if not lid or not akey:
             return ""
         r_dl = await self._client.get(
-            "http://lyrics.kugou.com/download",
+            "https://lyrics.kugou.com/download",
             params={
                 "ver": "1",
                 "client": "pc",
@@ -438,6 +485,16 @@ class MultiPlatformMusicClient:
                 album = strip_html(str(item.get("albumname") or ""))
                 inline_content = str(item.get("content") or "")
                 inline_lines = clean_lyric_lines(inline_content.replace("\\n", "\n")) if inline_content else []
+                extra: dict[str, Any] = {}
+                raw_songid = item.get("songid")
+                if raw_songid is None:
+                    raw_songid = item.get("id")
+                songid_str = str(raw_songid).strip() if raw_songid is not None else ""
+                if songid_str and songid_str.isascii() and songid_str.isdecimal():
+                    extra["numeric_id"] = songid_str
+                albummid = str(item.get("albummid") or "").strip()
+                if albummid:
+                    extra["albummid"] = albummid
                 items.append(
                     SongCandidate(
                         platform="qq",
@@ -447,6 +504,7 @@ class MultiPlatformMusicClient:
                         album=album,
                         url=f"https://y.qq.com/n/ryqq/songDetail/{mid}",
                         inline_lyric_lines=inline_lines,
+                        extra=extra,
                     )
                 )
             return items
@@ -457,7 +515,9 @@ class MultiPlatformMusicClient:
                     seen.add(cand.song_id)
                     results.append(cand)
 
-        if search_mode == "keyword":
+        if search_mode == "song":
+            _append_unique(await _query_t("0", limit))
+        elif search_mode == "keyword":
             _append_unique(await _query_t("0", limit))
             if len(results) < limit:
                 _append_unique(await _query_t("7", limit))
@@ -525,6 +585,11 @@ class MultiPlatformMusicClient:
             albums = item.get("albums") or []
             album = strip_html(str(albums[0].get("name") or "")) if albums and isinstance(albums[0], dict) else ""
             lyric_url = str(item.get("lyricUrl") or "").strip()
+            extra: dict[str, Any] = {"lyric_url": lyric_url}
+            raw_migu_id = item.get("id")
+            migu_id = str(raw_migu_id).strip() if raw_migu_id is not None else ""
+            if migu_id:
+                extra["migu_id"] = migu_id
             results.append(
                 SongCandidate(
                     platform="migu",
@@ -533,7 +598,7 @@ class MultiPlatformMusicClient:
                     artists=artists,
                     album=album,
                     url=f"https://music.migu.cn/v3/music/song/{cid}",
-                    extra={"lyric_url": lyric_url},
+                    extra=extra,
                 )
             )
             if len(results) >= limit:
@@ -541,8 +606,38 @@ class MultiPlatformMusicClient:
         return results
 
     async def _fetch_migu_lyric(self, lyric_url: str) -> str:
-        if not lyric_url:
+        current_url = str(lyric_url or "").strip()
+        if not current_url:
             return ""
-        resp = await self._client.get(lyric_url)
-        resp.raise_for_status()
-        return resp.text
+        for hop in range(_MAX_MIGU_REDIRECTS + 1):
+            if not _validate_migu_lyric_url(current_url):
+                logger.warning("[麦麦识曲] 拒绝非咪咕域名白名单歌词 URL: %s", current_url)
+                return ""
+            async with self._client.stream("GET", current_url, follow_redirects=False) as resp:
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    location = str(resp.headers.get("location") or "").strip()
+                    if not location or hop >= _MAX_MIGU_REDIRECTS:
+                        logger.warning("[麦麦识曲] 咪咕歌词重定向超限或缺少 Location: %s", current_url)
+                        return ""
+                    next_url = urljoin(current_url, location)
+                    if not _validate_migu_lyric_url(next_url):
+                        logger.warning("[麦麦识曲] 拒绝咪咕歌词跨站重定向目标: %s", next_url)
+                        return ""
+                    current_url = next_url
+                    continue
+                resp.raise_for_status()
+                content_length = str(resp.headers.get("content-length") or "").strip()
+                if content_length.isdigit() and int(content_length) > _MAX_MIGU_LYRIC_BYTES:
+                    logger.warning("[麦麦识曲] 咪咕歌词响应体积超过 2MB 上限，已拒绝: %s", current_url)
+                    return ""
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in resp.aiter_bytes():
+                    total += len(chunk)
+                    if total > _MAX_MIGU_LYRIC_BYTES:
+                        logger.warning("[麦麦识曲] 咪咕歌词流体积超过 2MB 上限，已中止: %s", current_url)
+                        return ""
+                    chunks.append(chunk)
+                encoding = resp.encoding or "utf-8"
+                return b"".join(chunks).decode(encoding, errors="ignore")
+        return ""

@@ -1,4 +1,4 @@
-"""麦麦识曲插件强类型配置：独立识曲/听歌/歌词本核心 + 可选手动开启 B站刷视频联动。"""
+"""麦麦识曲插件强类型配置：多平台识曲 / 指令搜歌 / 可选模型听歌 / 歌词本与 B 站可选联动。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import List, Literal
 
 from maibot_sdk import Field, PluginConfigBase
 
-PLUGIN_VERSION = "1.3.0"
+PLUGIN_VERSION = "1.4.0"
 
 
 class PluginSection(PluginConfigBase):
@@ -15,8 +15,8 @@ class PluginSection(PluginConfigBase):
 
     enabled: bool = Field(
         default=True,
-        description="启用麦麦识曲插件（包含多平台识曲、真实听歌鉴赏与歌词本）",
-        json_schema_extra={"label": "启用插件", "hint": "独立运行，不依赖刷B站插件；关闭后不再提供识曲与听歌服务。"},
+        description="启用麦麦识曲插件（包含多平台识曲、/歌 指令搜歌、歌词本与可选模型听歌鉴赏）",
+        json_schema_extra={"label": "启用插件", "hint": "独立运行，不依赖刷B站插件；关闭后不再提供识曲、搜歌与听歌服务。"},
     )
     config_version: str = Field(
         default=PLUGIN_VERSION,
@@ -29,6 +29,14 @@ class ListenSection(PluginConfigBase):
     __ui_label__ = "听歌模型（服务商）"
     __ui_order__ = 1
 
+    enabled: bool = Field(
+        default=False,
+        description="是否启用模型听歌（音频鉴赏）；默认关闭",
+        json_schema_extra={
+            "label": "启用模型听歌（音频鉴赏）",
+            "hint": "默认关闭。开启并填写支持音频输入的模型 API Key 后，才允许下载音频并调用音频大模型听歌鉴赏；关闭时仅提供识曲、指令搜歌与歌词本功能。",
+        },
+    )
     provider: Literal["dashscope", "token-plan", "siliconflow", "openrouter", "custom"] = Field(
         default="dashscope",
         description="选择服务商，自动套用对应 base_url；custom 用下方自定义地址",
@@ -186,18 +194,50 @@ class SearchSection(PluginConfigBase):
     )
 
 
+class CommandSearchSection(PluginConfigBase):
+    __ui_label__ = "指令搜歌（/歌 & /确认）"
+    __ui_order__ = 4
+
+    enabled: bool = Field(
+        default=True,
+        description="启用 /歌 指令搜歌与 /确认数字 音乐卡片发送（搜索保留快速模型判断，回复不走主对话润色）",
+        json_schema_extra={
+            "label": "启用指令搜歌",
+            "hint": "开启后支持 /歌 <歌名/歌词> [平台] 智能搜歌（保留快速模型筛选原唱，不走主对话 Replyer 润色），纯文本返回「歌名-唱者」列表；回复 /确认数字（如 /确认1）可发送 QQ/网易云原生音乐卡片，酷狗/咪咕自动回退链接。",
+        },
+    )
+    max_results: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+        description="每次 /歌 指令最多返回的歌曲条数（1–10）",
+        json_schema_extra={
+            "label": "搜歌返回条数",
+            "hint": "每次 /歌 指令最多返回的歌曲条数（默认 3，最高 10）。",
+        },
+    )
+    default_platform: Literal["auto", "qq", "kugou", "netease", "migu"] = Field(
+        default="auto",
+        description="未指定平台时优先使用的音乐平台；auto 表示使用 [search].platform_order 的首个平台",
+        json_schema_extra={
+            "label": "默认搜歌平台",
+            "hint": "未指定平台时优先使用的音乐平台；auto 表示使用 [search].platform_order 的首个平台。",
+        },
+    )
+
+
 class LinkCardSection(PluginConfigBase):
     __ui_label__ = "群链接/卡片听歌"
-    __ui_order__ = 4
+    __ui_order__ = 5
 
     tool_enabled: bool = Field(
         default=True,
-        description="暴露 listen_music_link 工具供麦麦调用",
+        description="暴露 listen_music_link 工具供麦麦调用（实际听歌仍需开启 [listen].enabled）",
         json_schema_extra={"label": "启用链接听歌工具"},
     )
     auto_listen: bool = Field(
         default=False,
-        description="群里出现歌曲链接/卡片时主动后台实听",
+        description="群里出现歌曲链接/卡片时主动后台实听（需同时开启 [listen].enabled）",
         json_schema_extra={"label": "群内主动听"},
     )
     auto_listen_intent_only: bool = Field(
@@ -248,17 +288,40 @@ class LinkCardSection(PluginConfigBase):
 
 class BiliLinkageSection(PluginConfigBase):
     __ui_label__ = "B站刷视频联动（可选）"
-    __ui_order__ = 5
+    __ui_order__ = 6
 
     enabled: bool = Field(
         default=False,
         description="手动开启与 bilibili-autopilot（刷B站）插件的听歌联动；关闭时麦麦识曲完全独立运行",
-        json_schema_extra={"label": "开启与刷B站联动", "hint": "默认关闭（独立插件模式）。开启后会在刷B站遇到音乐视频时自动实听并注入听后感。"},
+        json_schema_extra={"label": "开启与刷B站联动", "hint": "默认关闭（独立插件模式）。需同时开启 [listen].enabled 才会在刷B站遇到音乐视频时自动实听并注入听后感。"},
+    )
+    bili_sessdata: str = Field(
+        default="",
+        description="可选自有 B 站 Cookie SESSDATA（留空则匿名访问；填写后优先使用，无需依赖其他插件）",
+        json_schema_extra={
+            "label": "自有 B站 SESSDATA（可选）",
+            "widget": "password",
+            "placeholder": "留空则匿名访问",
+            "hint": "填写自有 B 站登录凭据后将优先使用，用于拉取高码率音频或 CC 字幕。",
+        },
+    )
+    bili_jct: str = Field(
+        default="",
+        description="可选自有 B 站 Cookie bili_jct",
+        json_schema_extra={"label": "自有 B站 bili_jct（可选）", "widget": "password", "placeholder": "可选"},
+    )
+    bili_buvid3: str = Field(
+        default="",
+        description="可选自有 B 站 Cookie buvid3",
+        json_schema_extra={"label": "自有 B站 buvid3（可选）", "widget": "password", "placeholder": "可选"},
     )
     reuse_autopilot_credential: bool = Field(
         default=False,
-        description="拉取B站音频/CC字幕时若检测到 bilibili-autopilot 登录凭据则优先复用（默认关闭，开启后且找不到时自动匿名拉取）",
-        json_schema_extra={"label": "优先复用B站登录凭据", "hint": "默认关闭，避免跨插件读取凭据；如需复用刷B站登录态请手动开启。"},
+        description="自有 B 站凭据未填时，是否只读解析 bilibili-autopilot 的 credential.json 构造凭据（默认关闭）",
+        json_schema_extra={
+            "label": "复用刷B站登录凭据（只读 JSON）",
+            "hint": "默认关闭。仅在上方自有 B 站凭据未填写且手动开启时，以纯只读 JSON 方式读取 data/plugins/local.bilibili-autopilot/credential.json，不导入外部插件代码。",
+        },
     )
     browse_listen_mode: Literal["strict", "loose", "off"] = Field(
         default="strict",
@@ -328,5 +391,6 @@ class MaiShiquConfig(PluginConfigBase):
     listen: ListenSection = Field(default_factory=ListenSection)
     appreciate: AppreciateSection = Field(default_factory=AppreciateSection)
     search: SearchSection = Field(default_factory=SearchSection)
+    command_search: CommandSearchSection = Field(default_factory=CommandSearchSection)
     link_card: LinkCardSection = Field(default_factory=LinkCardSection)
     bili_linkage: BiliLinkageSection = Field(default_factory=BiliLinkageSection)

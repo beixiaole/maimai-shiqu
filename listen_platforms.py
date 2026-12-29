@@ -1,15 +1,14 @@
-"""多平台音频拉取、异步转码与四平台歌词补全（B站 / 网易云音乐 + QQ/酷狗/咪咕/B站CC 补词）。"""
+"""多平台音频拉取、异步转码、纯 JSON B站凭据构造与四平台歌词补全（B站 / 网易云音乐 + QQ/酷狗/咪咕/B站CC 补词）。"""
 
 from __future__ import annotations
 
 import asyncio
 import base64
 import html
-import importlib
+import json
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -28,6 +27,7 @@ _MAIBOT_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _ffmpeg() -> str:
+    """定位可用的 ffmpeg 可执行文件（仅依赖 imageio-ffmpeg 与系统 PATH）。"""
     try:
         import imageio_ffmpeg
 
@@ -36,11 +36,10 @@ def _ffmpeg() -> str:
             return exe
     except Exception:
         pass
-    for cand in (
-        _MAIBOT_ROOT / "data" / "playwright-browsers" / "ffmpeg-1011" / "ffmpeg-win64.exe",
-        Path(shutil.which("ffmpeg") or ""),
-    ):
-        if cand and str(cand) and cand.exists():
+    which_exe = shutil.which("ffmpeg")
+    if which_exe:
+        cand = Path(which_exe)
+        if cand.exists():
             return str(cand)
     return ""
 
@@ -84,36 +83,95 @@ async def _to_audio_b64(raw: bytes, max_sec: int, fmt: str = "mp3") -> tuple[str
     return await asyncio.to_thread(_to_audio_b64_sync, raw, max_sec, fmt)
 
 
-async def load_optional_autopilot_credential() -> tuple[Any, Any]:
-    """统一入口：可选复用 bilibili-autopilot 登录客户端与凭据，未安装或未登录时返回 (None, None)。"""
-    cred_path = _MAIBOT_ROOT / "data" / "plugins" / "local.bilibili-autopilot" / "credential.json"
-    if not cred_path.exists():
+def extract_bili_credential(obj: Any) -> Any:
+    """兼容直接传入 bilibili_api.Credential 或带 .credential / ._cred 属性的客户端对象。"""
+    if obj is None:
+        return None
+    if hasattr(obj, "credential"):
+        cred = getattr(obj, "credential")
+        if cred is not None:
+            return cred
+        if hasattr(obj, "_cred"):
+            return getattr(obj, "_cred")
+        return None
+    if hasattr(obj, "_cred"):
+        return getattr(obj, "_cred")
+    return obj
+
+
+def _build_bili_credential(
+    *,
+    sessdata: str = "",
+    bili_jct: str = "",
+    buvid3: str = "",
+    dedeuserid: str = "",
+    ac_time_value: str = "",
+) -> Any:
+    sd = str(sessdata or "").strip()
+    jct = str(bili_jct or "").strip()
+    b3 = str(buvid3 or "").strip()
+    uid = str(dedeuserid or "").strip()
+    act = str(ac_time_value or "").strip()
+    if not any((sd, jct, b3, uid, act)):
+        return None
+    from bilibili_api import Credential
+
+    return Credential(
+        sessdata=sd or None,
+        bili_jct=jct or None,
+        buvid3=b3 or None,
+        dedeuserid=uid or None,
+        ac_time_value=act or None,
+    )
+
+
+async def load_optional_autopilot_credential(
+    *,
+    sessdata: str = "",
+    bili_jct: str = "",
+    buvid3: str = "",
+    reuse_autopilot: bool = False,
+    cred_path: Path | None = None,
+) -> tuple[None, Any]:
+    """纯 JSON 凭据构造入口：优先使用自有配置凭据，其次在显式允许时只读解析 autopilot credential.json。
+
+    不修改 sys.path，不 import 任何外部插件模块。返回 (None, Credential | None)。
+    """
+    own_cred = _build_bili_credential(sessdata=sessdata, bili_jct=bili_jct, buvid3=buvid3)
+    if own_cred is not None:
+        return None, own_cred
+
+    if not reuse_autopilot:
         return None, None
-    if str(_MAIBOT_ROOT) not in sys.path:
-        sys.path.insert(0, str(_MAIBOT_ROOT))
-    mod = None
-    for key, m in list(sys.modules.items()):
-        if (key.endswith("bilibili-autopilot.client") or key.endswith("bilibili_autopilot.client")) and hasattr(
-            m, "BiliClient"
-        ):
-            mod = m
-            break
-    if mod is None:
-        try:
-            mod = importlib.import_module("plugins.local_bilibili-autopilot.client")
-        except Exception:
-            return None, None
+
+    target_path = (
+        Path(cred_path)
+        if cred_path is not None
+        else (_MAIBOT_ROOT / "data" / "plugins" / "local.bilibili-autopilot" / "credential.json")
+    )
+    if not target_path.exists() or not target_path.is_file():
+        return None, None
+
     try:
-        client = mod.BiliClient(cred_path)
-        await client.load()
-        return client, getattr(client, "credential", None)
+        raw = json.loads(target_path.read_text(encoding="utf-8"))
     except Exception:
         return None, None
+    if not isinstance(raw, dict):
+        return None, None
+    source = raw.get("credential") if isinstance(raw.get("credential"), dict) else raw
+    cred = _build_bili_credential(
+        sessdata=str(source.get("sessdata") or ""),
+        bili_jct=str(source.get("bili_jct") or ""),
+        buvid3=str(source.get("buvid3") or ""),
+        dedeuserid=str(source.get("dedeuserid") or ""),
+        ac_time_value=str(source.get("ac_time_value") or ""),
+    )
+    return None, cred
 
 
 async def _load_optional_autopilot_credential() -> Any:
-    """仅返回 bilibili-autopilot 的 credential 对象（找不到时返回 None）。"""
-    _client, credential = await load_optional_autopilot_credential()
+    """仅返回只读解析的 bilibili_api.Credential 对象（找不到时返回 None）。"""
+    _unused, credential = await load_optional_autopilot_credential(reuse_autopilot=True)
     return credential
 
 
@@ -128,7 +186,8 @@ async def download_bili_audio_b64(
     """拉取 B 站视频 DASH 音频流并异步转码，返回 (audio_b64, actual_format)。"""
     from bilibili_api import Credential, video
 
-    cred = credential if credential is not None else Credential()
+    resolved_cred = extract_bili_credential(credential)
+    cred = resolved_cred if resolved_cred is not None else Credential()
     v = video.Video(bvid=bvid, credential=cred)
     play = await v.get_download_url(page_index=0)
     aud = ((play or {}).get("dash") or {}).get("audio") or []
@@ -140,6 +199,9 @@ async def download_bili_audio_b64(
         r.raise_for_status()
         raw = r.content
     return await _to_audio_b64(raw, max_sec, fmt=audio_format)
+
+
+fetch_bili_audio = download_bili_audio_b64
 
 
 async def _netease_search(keyword: str, limit: int = 5, *, trust_env: bool = False) -> list[dict[str, Any]]:
@@ -474,7 +536,7 @@ async def _bili_lyrics_fallback(
     trust_env: bool = False,
 ) -> tuple[str, dict[str, Any], str]:
     """主流平台无歌词时，按歌名搜索 B 站并取中文 CC 字幕。返回 (lyrics, credits, bvid)。"""
-    credential = getattr(bili_client, "credential", None) if bili_client is not None else None
+    credential = extract_bili_credential(bili_client)
     if credential is None and reuse_autopilot_credential:
         credential = await _load_optional_autopilot_credential()
     keyword = _search_song_name(title)
@@ -694,19 +756,22 @@ async def fetch_track(
     audio_format: str = "mp3",
     fetch_lyrics: bool = True,
 ) -> dict[str, Any]:
+    """拉取网易云音乐或 B 站音频流并转码；严格禁止读取服务器本地文件。"""
     spec = (spec or "").strip()
+    if not spec:
+        raise ValueError("音频来源不能为空；仅支持 netease / bilibili")
     if ":" in spec:
         platform, ident = spec.split(":", 1)
     elif spec.upper().startswith("BV"):
         platform, ident = "bilibili", spec
     else:
-        raise ValueError("未知音频来源；仅支持 netease / bilibili")
+        raise ValueError(f"不支持的音频来源 {spec!r}；仅支持 netease / bilibili")
     platform = platform.lower().strip()
     ident = ident.strip()
     if platform in UNSUPPORTED:
-        raise ValueError(f"{UNSUPPORTED[platform]} 暂不支持音频拉取，请用 netease / bilibili")
+        raise ValueError(f"{UNSUPPORTED[platform]} 暂不支持音频拉取，仅支持 netease / bilibili")
     if platform not in SUPPORTED:
-        raise ValueError(f"未知平台 {platform}；支持 netease / bilibili")
+        raise ValueError(f"不支持的平台 {platform!r}；仅支持 netease / bilibili")
 
     if platform in ("netease", "ncm"):
         if ident.startswith("search:"):
@@ -754,7 +819,7 @@ async def fetch_track(
     if platform in ("bilibili", "bili"):
         from bilibili_api import Credential, video
 
-        credential = getattr(bili_client, "credential", None) if bili_client is not None else None
+        credential = extract_bili_credential(bili_client)
         if credential is None and reuse_autopilot_credential:
             credential = await _load_optional_autopilot_credential()
         if credential is None:
@@ -797,4 +862,4 @@ async def fetch_track(
             )
         return track
 
-    raise ValueError(f"未知平台 {platform}；支持 netease / bilibili")
+    raise ValueError(f"不支持的平台 {platform!r}；仅支持 netease / bilibili")

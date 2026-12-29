@@ -1,4 +1,4 @@
-"""持久化存储、去重维护与歌曲制作信息抽取工具。"""
+"""持久化数据路径管理、平滑迁移、原子读写、去重维护与歌曲制作信息抽取工具。"""
 
 from __future__ import annotations
 
@@ -9,13 +9,103 @@ import shutil
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 REVIEW_PATH = PLUGIN_DIR / "music_reviews.jsonl"
 LYRICS_PATH = PLUGIN_DIR / "lyrics_book.jsonl"
 STORAGE_LOCK = threading.RLock()
+
+DATA_FILES: tuple[str, ...] = (
+    "music_reviews.jsonl",
+    "lyrics_book.jsonl",
+    "appreciation_cache.json",
+    "song_judge_cache.json",
+    "link_card_seen.json",
+)
+
+
+@dataclass
+class DataPaths:
+    """插件全部持久化数据文件路径集合（统一托管于 data_dir）。"""
+
+    data_dir: Path
+    reviews: Path
+    lyrics: Path
+    appreciation_cache: Path
+    judge_cache: Path
+    link_card_seen: Path
+
+    @classmethod
+    def from_dir(cls, data_dir: Path | str) -> "DataPaths":
+        base = Path(data_dir)
+        return cls(
+            data_dir=base,
+            reviews=base / "music_reviews.jsonl",
+            lyrics=base / "lyrics_book.jsonl",
+            appreciation_cache=base / "appreciation_cache.json",
+            judge_cache=base / "song_judge_cache.json",
+            link_card_seen=base / "link_card_seen.json",
+        )
+
+    def ensure_dir(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+
+
+def migrate_legacy_data(
+    target_dir: Path,
+    legacy_dirs: Sequence[Path | str] | None = None,
+    logger: Any = None,
+) -> list[str]:
+    """将旧目录中的持久化文件平滑复制到目标 data_dir（仅当目标文件不存在时复制，保留旧文件防意外）。"""
+    target = Path(target_dir)
+    target.mkdir(parents=True, exist_ok=True)
+    try:
+        target_resolved = target.resolve()
+    except OSError:
+        target_resolved = target
+
+    search_dirs: list[Path] = []
+    for raw_dir in legacy_dirs if legacy_dirs is not None else [PLUGIN_DIR]:
+        if not raw_dir:
+            continue
+        p = Path(raw_dir)
+        try:
+            p_resolved = p.resolve()
+        except OSError:
+            p_resolved = p
+        if p_resolved == target_resolved:
+            continue
+        if p_resolved not in search_dirs:
+            search_dirs.append(p_resolved)
+
+    migrated: list[str] = []
+    with STORAGE_LOCK:
+        for fname in DATA_FILES:
+            dst = target / fname
+            if dst.exists():
+                continue
+            for ldir in search_dirs:
+                src = ldir / fname
+                if src.exists() and src.is_file():
+                    try:
+                        shutil.copy2(src, dst)
+                        migrated.append(fname)
+                        break
+                    except Exception as exc:
+                        if logger is not None:
+                            logger.warning("[麦麦识曲] 迁移历史数据文件 %s 失败: %s", src, exc)
+
+    if migrated and logger is not None:
+        logger.info(
+            "[麦麦识曲] 已平滑迁移历史数据至 %s：%s（旧目录原文件已保留）",
+            target,
+            ", ".join(migrated),
+        )
+    return migrated
+
 
 VOCALISTS = [
     "诗岸", "洛天依", "乐正绫", "星尘", "海伊", "赤羽", "苍穹", "牧心", "永夜", "Minus",
@@ -154,6 +244,7 @@ def _atomic_write_many(files: list[tuple[Path, str]]) -> None:
     staged: list[tuple[str, Path]] = []
     try:
         for path, text in files:
+            path.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
@@ -302,6 +393,49 @@ def _prune_cache_dict(data: dict[str, Any], ttl_days: float) -> tuple[dict[str, 
         else:
             removed += 1
     return kept, removed
+
+
+def run_storage_maintenance(
+    paths: DataPaths,
+    *,
+    cache_days: float,
+    judge_cache_days: float,
+    logger: Any = None,
+) -> dict[str, int]:
+    """启动维护：对歌词本/听歌档案去重，并清理过期听感与语义判定缓存。"""
+    ly_before, ly_after = _dedupe_jsonl_file(paths.lyrics)
+    rv_before, rv_after = _dedupe_jsonl_file(paths.reviews)
+    pruned_app = 0
+    pruned_judge = 0
+    try:
+        with STORAGE_LOCK:
+            if paths.appreciation_cache.exists():
+                raw_c = json.loads(paths.appreciation_cache.read_text(encoding="utf-8"))
+                cleaned_c, pruned_app = _prune_cache_dict(raw_c, float(cache_days))
+                if pruned_app > 0:
+                    _atomic_write_many([(paths.appreciation_cache, json.dumps(cleaned_c, ensure_ascii=False))])
+    except Exception:
+        pass
+    try:
+        with STORAGE_LOCK:
+            if paths.judge_cache.exists():
+                raw_j = json.loads(paths.judge_cache.read_text(encoding="utf-8"))
+                cleaned_j, pruned_judge = _prune_cache_dict(raw_j, float(judge_cache_days))
+                if pruned_judge > 0:
+                    _atomic_write_many([(paths.judge_cache, json.dumps(cleaned_j, ensure_ascii=False))])
+    except Exception:
+        pass
+    if logger is not None and ((ly_before != ly_after) or (rv_before != rv_after) or pruned_app or pruned_judge):
+        logger.info(
+            "[麦麦识曲] 存储维护完成: 歌词本 %d->%d，听歌档案 %d->%d，清理过期缓存 听感=%d / 判定=%d",
+            ly_before, ly_after, rv_before, rv_after, pruned_app, pruned_judge,
+        )
+    return {
+        "lyrics_removed": ly_before - ly_after,
+        "reviews_removed": rv_before - rv_after,
+        "appreciation_cache_pruned": pruned_app,
+        "judge_cache_pruned": pruned_judge,
+    }
 
 
 def _load_merged_music_records(
